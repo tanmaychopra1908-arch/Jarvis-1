@@ -2,8 +2,7 @@ package com.jarvis.player;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.DownloadManager;
-import android.content.Context;
+import android.app.SearchManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -11,20 +10,21 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
-import android.net.Uri;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -40,6 +40,8 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
 
@@ -53,9 +55,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     private TextView statusText;
     private TextView trackText;
-    private TextView heardText;
     private View orbView;
-    private EditText urlInput;
+    private EditText playlistInput;
+    private ListView playlistView;
+
+    private ArrayList<String> songList = new ArrayList<>();
+    private ArrayAdapter<String> listAdapter;
 
     private boolean isAwake = false;
     private boolean isListening = false;
@@ -79,14 +84,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(Color.parseColor("#050A14"));
-        root.setPadding(60, 100, 60, 60);
+        root.setPadding(45, 70, 45, 40);
 
         TextView title = new TextView(this);
         title.setText("J.A.R.V.I.S.");
         title.setTextColor(Color.parseColor("#00E5FF"));
-        title.setTextSize(34);
+        title.setTextSize(28);
         title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        title.setLetterSpacing(0.25f);
+        title.setLetterSpacing(0.2f);
         title.setGravity(Gravity.CENTER);
         root.addView(title);
 
@@ -94,74 +99,91 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         GradientDrawable orbDrawable = new GradientDrawable();
         orbDrawable.setShape(GradientDrawable.OVAL);
         orbDrawable.setColor(Color.parseColor("#0A2540"));
-        orbDrawable.setStroke(8, Color.parseColor("#00E5FF"));
+        orbDrawable.setStroke(6, Color.parseColor("#00E5FF"));
         orbView.setBackground(orbDrawable);
-        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(380, 380);
-        orbParams.setMargins(0, 90, 0, 70);
+        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(180, 180);
+        orbParams.setMargins(0, 30, 0, 20);
         orbView.setLayoutParams(orbParams);
         root.addView(orbView);
 
         statusText = new TextView(this);
         statusText.setText("Say \"Hey Jarvis, play...\"");
         statusText.setTextColor(Color.parseColor("#80DEEA"));
-        statusText.setTextSize(18);
+        statusText.setTextSize(15);
         statusText.setTypeface(Typeface.MONOSPACE);
         statusText.setGravity(Gravity.CENTER);
         root.addView(statusText);
 
         trackText = new TextView(this);
-        trackText.setText("No track playing");
-        trackText.setTextColor(Color.parseColor("#FFFFFF"));
-        trackText.setTextSize(16);
-        trackText.setPadding(0, 20, 0, 0);
+        trackText.setText("Paste Spotify playlist link below");
+        trackText.setTextColor(Color.WHITE);
+        trackText.setTextSize(13);
+        trackText.setPadding(0, 10, 0, 25);
         trackText.setGravity(Gravity.CENTER);
         root.addView(trackText);
 
-        heardText = new TextView(this);
-        heardText.setText("Always listening active");
-        heardText.setTextColor(Color.parseColor("#546E7A"));
-        heardText.setTextSize(13);
-        heardText.setPadding(0, 20, 0, 60);
-        heardText.setGravity(Gravity.CENTER);
-        root.addView(heardText);
+        // Spotify Playlist Importer Box
+        playlistInput = new EditText(this);
+        playlistInput.setHint("Paste Spotify Playlist Link here");
+        playlistInput.setHintTextColor(Color.parseColor("#607D8B"));
+        playlistInput.setTextColor(Color.WHITE);
+        playlistInput.setBackgroundColor(Color.parseColor("#0D1B2A"));
+        playlistInput.setPadding(28, 22, 28, 22);
+        playlistInput.setSingleLine(true);
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        inputParams.setMargins(0, 10, 0, 15);
+        playlistInput.setLayoutParams(inputParams);
+        root.addView(playlistInput);
 
-        // Quick Media Controls
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+
+        Button importBtn = createStyledButton("IMPORT PLAYLIST");
+        importBtn.setOnClickListener(v -> {
+            String link = playlistInput.getText().toString().trim();
+            if (link.contains("spotify.com/playlist/")) {
+                importSpotifyPlaylist(link);
+            } else {
+                Toast.makeText(this, "Valid Spotify playlist link paste karo", Toast.LENGTH_SHORT).show();
+            }
+        });
+        btnRow.addView(importBtn);
 
         Button pauseBtn = createStyledButton("PAUSE");
         pauseBtn.setOnClickListener(v -> pauseMusic());
-        Button resumeBtn = createStyledButton("RESUME");
-        resumeBtn.setOnClickListener(v -> resumeMusic());
-        controls.addView(pauseBtn);
-        controls.addView(resumeBtn);
-        root.addView(controls);
+        btnRow.addView(pauseBtn);
+        root.addView(btnRow);
 
-        // Direct MP3 URL Downloader
-        urlInput = new EditText(this);
-        urlInput.setHint("Paste direct MP3 URL to download");
-        urlInput.setHintTextColor(Color.parseColor("#607D8B"));
-        urlInput.setTextColor(Color.WHITE);
-        urlInput.setBackgroundColor(Color.parseColor("#0D1B2A"));
-        urlInput.setPadding(30, 24, 30, 24);
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        inputParams.setMargins(0, 80, 0, 20);
-        urlInput.setLayoutParams(inputParams);
-        root.addView(urlInput);
+        // Playlist Songs List
+        playlistView = new ListView(this);
+        playlistView.setBackgroundColor(Color.parseColor("#081220"));
+        LinearLayout.LayoutParams listParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
+        listParams.setMargins(0, 25, 0, 0);
+        playlistView.setLayoutParams(listParams);
 
-        Button downloadBtn = createStyledButton("DOWNLOAD AUDIO");
-        downloadBtn.setOnClickListener(v -> {
-            String link = urlInput.getText().toString().trim();
-            if (!link.isEmpty()) {
-                downloadFromUrl(link);
-            } else {
-                Toast.makeText(this, "Paste a valid URL first", Toast.LENGTH_SHORT).show();
+        listAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, songList) {
+            @Override
+            public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                View view = super.getView(position, convertView, parent);
+                TextView tv = view.findViewById(android.R.id.text1);
+                tv.setTextColor(Color.parseColor("#E0F7FA"));
+                tv.setTextSize(14);
+                return view;
             }
-        });
-        root.addView(downloadBtn);
+        };
+        playlistView.setAdapter(listAdapter);
 
+        playlistView.setOnItemClickListener((parent, view, position, id) -> {
+            String selectedSong = songList.get(position);
+            trackText.setText("Playing: " + selectedSong);
+            statusText.setText("Opening track...");
+            searchAndPlayOnline(selectedSong);
+        });
+
+        root.addView(playlistView);
         setContentView(root);
     }
 
@@ -170,39 +192,109 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         btn.setText(label);
         btn.setTextColor(Color.parseColor("#050A14"));
         btn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        btn.setTextSize(12);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor("#00E5FF"));
-        bg.setCornerRadius(20);
+        bg.setCornerRadius(18);
         btn.setBackground(bg);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMargins(20, 10, 20, 10);
+        params.setMargins(12, 8, 12, 8);
         btn.setLayoutParams(params);
-        btn.setPadding(40, 20, 40, 20);
+        btn.setPadding(30, 16, 30, 16);
         return btn;
+    }
+
+    private void importSpotifyPlaylist(String rawUrl) {
+        statusText.setText("Importing playlist...");
+        executor.execute(() -> {
+            try {
+                // Extract playlist ID from share link
+                Matcher m = Pattern.compile("playlist/([a-zA-Z0-9]+)").matcher(rawUrl);
+                if (!m.find()) {
+                    handler.post(() -> statusText.setText("Playlist ID nahi mila"));
+                    return;
+                }
+                String playlistId = m.group(1);
+                String embedUrl = "https://open.spotify.com/embed/playlist/" + playlistId;
+
+                URL url = new URL(embedUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+
+                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                StringBuilder html = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    html.append(line);
+                }
+                reader.close();
+
+                String page = html.toString();
+                ArrayList<String> extracted = new ArrayList<>();
+
+                // Extract __NEXT_DATA__ JSON from Spotify Embed page
+                Matcher jsonMatcher = Pattern.compile("<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>").matcher(page);
+                if (jsonMatcher.find()) {
+                    JSONObject rootJson = new JSONObject(jsonMatcher.group(1));
+                    JSONArray trackList = rootJson
+                            .getJSONObject("props")
+                            .getJSONObject("pageProps")
+                            .getJSONObject("state")
+                            .getJSONObject("data")
+                            .getJSONObject("entity")
+                            .getJSONArray("trackList");
+
+                    for (int i = 0; i < trackList.length(); i++) {
+                        JSONObject t = trackList.getJSONObject(i);
+                        String title = t.optString("title", "");
+                        String subtitle = t.optString("subtitle", "");
+                        if (!title.isEmpty()) {
+                            extracted.add(subtitle.isEmpty() ? title : title + " - " + subtitle);
+                        }
+                    }
+                }
+
+                handler.post(() -> {
+                    if (!extracted.isEmpty()) {
+                        songList.clear();
+                        songList.addAll(extracted);
+                        listAdapter.notifyDataSetChanged();
+                        statusText.setText("Imported " + extracted.size() + " songs!");
+                        speak("Playlist imported with " + extracted.size() + " songs.");
+                    } else {
+                        statusText.setText("Playlist private hai ya empty");
+                    }
+                });
+
+            } catch (Exception e) {
+                handler.post(() -> statusText.setText("Import error: " + e.getClass().getSimpleName()));
+            }
+        });
     }
 
     private void setOrbActive(boolean active) {
         GradientDrawable orbDrawable = (GradientDrawable) orbView.getBackground();
         if (active) {
             orbDrawable.setColor(Color.parseColor("#006064"));
-            orbDrawable.setStroke(14, Color.parseColor("#18FFFF"));
+            orbDrawable.setStroke(10, Color.parseColor("#18FFFF"));
             orbView.animate().scaleX(1.15f).scaleY(1.15f).setDuration(200).start();
         } else {
             orbDrawable.setColor(Color.parseColor("#0A2540"));
-            orbDrawable.setStroke(8, Color.parseColor("#00E5FF"));
+            orbDrawable.setStroke(6, Color.parseColor("#00E5FF"));
             orbView.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start();
         }
     }
 
     private void initSpeechRecognizer() {
-        if (speechRecognizer != null) {
-            speechRecognizer.destroy();
-        }
+        if (speechRecognizer != null) speechRecognizer.destroy();
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizerIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+        recognizerIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
 
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { isListening = true; }
@@ -210,76 +302,56 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             @Override public void onRmsChanged(float rmsdB) {}
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() { isListening = false; }
-            @Override public void onError(int error) {
-                isListening = false;
-                restartListening();
-            }
+            @Override public void onError(int error) { isListening = false; restartListening(); }
             @Override public void onResults(Bundle results) {
                 isListening = false;
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
-                    String spoken = matches.get(0).toLowerCase(Locale.ROOT).trim();
-                    heardText.setText("Heard: \"" + spoken + "\"");
-                    processVoiceCommand(spoken);
+                    processVoiceCommand(matches.get(0).toLowerCase(Locale.ROOT).trim());
                 }
                 restartListening();
             }
             @Override public void onPartialResults(Bundle partialResults) {}
             @Override public void onEvent(int eventType, Bundle params) {}
         });
-
         startListeningNow();
     }
 
     private void startListeningNow() {
         handler.post(() -> {
             if (!isListening && speechRecognizer != null) {
-                try {
-                    speechRecognizer.startListening(recognizerIntent);
-                } catch (Exception e) {
-                    restartListening();
-                }
+                try { speechRecognizer.startListening(recognizerIntent); }
+                catch (Exception e) { restartListening(); }
             }
         });
     }
 
     private void restartListening() {
         handler.removeCallbacksAndMessages(null);
-        handler.postDelayed(this::startListeningNow, 600);
+        handler.postDelayed(this::startListeningNow, 500);
     }
 
-    private void processVoiceCommand(String spoken) {
-        if (spoken.contains("hey jarvis") || spoken.contains("jarvis")) {
+    private void processVoiceCommand(String clean) {
+        if (clean.contains("jarvis") || clean.contains("jarvish")) {
             isAwake = true;
             setOrbActive(true);
-            statusText.setText("Yes sir, listening...");
-            speak("Yes sir?");
-
-            String afterWake = spoken.replace("hey jarvis", "").replace("jarvis", "").trim();
-            if (!afterWake.isEmpty()) {
-                executeCommand(afterWake);
-            }
+            String afterWake = clean.replace("hey jarvis", "").replace("jarvis", "").replace("jarvish", "").trim();
+            if (!afterWake.isEmpty()) executeCommand(afterWake);
+            else { statusText.setText("Yes sir, bolo?"); speak("Yes sir?"); }
             return;
         }
-        if (isAwake) {
-            executeCommand(spoken);
-        }
+        if (isAwake) executeCommand(clean);
     }
 
     private void executeCommand(String cmd) {
-        if (cmd.startsWith("play ")) {
-            String song = cmd.replace("play ", "").trim();
-            statusText.setText("Searching: " + song);
-            speak("Searching and playing " + song);
-            searchAndPlayOnline(song);
-            isAwake = false;
-            setOrbActive(false);
-        } else if (cmd.contains("pause") || cmd.contains("stop")) {
-            pauseMusic();
-            isAwake = false;
-            setOrbActive(false);
-        } else if (cmd.contains("resume")) {
-            resumeMusic();
+        if (cmd.contains("pause") || cmd.contains("stop")) {
+            pauseMusic(); isAwake = false; setOrbActive(false); return;
+        }
+        String songQuery = cmd.replace("play full song", "").replace("play", "").replace("baja", "").replace("chala", "").trim();
+        if (!songQuery.isEmpty()) {
+            statusText.setText("Searching: " + songQuery);
+            speak("Playing " + songQuery);
+            searchAndPlayOnline(songQuery);
             isAwake = false;
             setOrbActive(false);
         }
@@ -289,55 +361,57 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         executor.execute(() -> {
             try {
                 String encoded = URLEncoder.encode(query, "UTF-8");
-                URL url = new URL("https://itunes.apple.com/search?term=" + encoded + "&media=music&limit=1");
+                URL url = new URL("https://itunes.apple.com/search?term=" + encoded + "&media=music&entity=song&limit=6");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
 
                 BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
                 StringBuilder response = new StringBuilder();
                 String line;
-                while ((line = reader.readLine()) != null) {
-                    response.append(line);
-                }
+                while ((line = reader.readLine()) != null) response.append(line);
                 reader.close();
 
-                JSONObject json = new JSONObject(response.toString());
-                JSONArray results = json.getJSONArray("results");
+                JSONArray results = new JSONObject(response.toString()).getJSONArray("results");
                 if (results.length() > 0) {
                     JSONObject track = results.getJSONObject(0);
-                    String trackName = track.optString("trackName", query);
-                    String artistName = track.optString("artistName", "");
                     String previewUrl = track.optString("previewUrl", "");
-
+                    String name = track.optString("trackName", query);
                     if (!previewUrl.isEmpty()) {
                         handler.post(() -> {
-                            trackText.setText("Playing: " + trackName + " - " + artistName);
-                            statusText.setText("Streaming in Jarvis");
+                            trackText.setText("Playing: " + name);
                             playStreamUrl(previewUrl);
                         });
                         return;
                     }
                 }
-                handler.post(() -> {
-                    statusText.setText("Track not found");
-                    speak("Sorry sir, I could not find that track.");
-                });
+                handler.post(() -> openFullSong(query));
             } catch (Exception e) {
-                handler.post(() -> statusText.setText("Search error: check internet"));
+                handler.post(() -> openFullSong(query));
             }
         });
     }
 
+    private void openFullSong(String query) {
+        try {
+            Intent intent = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+            intent.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+            intent.putExtra(SearchManager.QUERY, query);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "No music app found", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void playStreamUrl(String streamUrl) {
         try {
-            if (mediaPlayer != null) {
-                mediaPlayer.release();
-            }
+            if (mediaPlayer != null) mediaPlayer.release();
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build());
+                    .setUsage(AudioAttributes.USAGE_MEDIA).build());
             mediaPlayer.setDataSource(streamUrl);
             mediaPlayer.setOnPreparedListener(MediaPlayer::start);
             mediaPlayer.prepareAsync();
@@ -353,63 +427,26 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
     }
 
-    private void resumeMusic() {
-        if (mediaPlayer != null && !mediaPlayer.isPlaying()) {
-            mediaPlayer.start();
-            statusText.setText("Playing");
-        }
-    }
-
-    private void downloadFromUrl(String fileUrl) {
-        try {
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(fileUrl));
-            request.setTitle("Jarvis Audio Download");
-            request.setDescription("Downloading track...");
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "jarvis_track_" + System.currentTimeMillis() + ".mp3");
-
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            if (dm != null) {
-                dm.enqueue(request);
-                Toast.makeText(this, "Download started!", Toast.LENGTH_SHORT).show();
-            }
-        } catch (Exception e) {
-            Toast.makeText(this, "Invalid URL", Toast.LENGTH_SHORT).show();
-        }
-    }
-
     private void speak(String text) {
-        if (tts != null) {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_tts");
-        }
+        if (tts != null) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_tts");
     }
 
-    @Override
-    public void onInit(int status) {
-        if (status == TextToSpeech.SUCCESS) {
-            tts.setLanguage(Locale.US);
-        }
+    @Override public void onInit(int status) {
+        if (status == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("en", "IN"));
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == PERMISSION_REQUEST_CODE && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
             initSpeechRecognizer();
-        } else {
-            statusText.setText("Mic permission required");
         }
     }
 
-    @Override
-    protected void onResume() {
+    @Override protected void onResume() {
         super.onResume();
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            restartListening();
-        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) restartListening();
     }
 
-    @Override
-    protected void onDestroy() {
+    @Override protected void onDestroy() {
         super.onDestroy();
         if (speechRecognizer != null) speechRecognizer.destroy();
         if (mediaPlayer != null) mediaPlayer.release();
