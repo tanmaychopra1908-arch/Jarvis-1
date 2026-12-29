@@ -92,9 +92,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private void buildSpotifyStyleUI() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#121212")); // Spotify dark bg
+        root.setBackgroundColor(Color.parseColor("#121212"));
 
-        // --- TOP HEADER ---
+        // TOP HEADER
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -107,13 +107,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         brand.setTextSize(22);
         brand.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
         brand.setLetterSpacing(0.15f);
-        LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
-        brand.setLayoutParams(brandParams);
+        brand.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
         header.addView(brand);
 
         voiceStatus = new TextView(this);
         voiceStatus.setText("Listening...");
-        voiceStatus.setTextColor(Color.parseColor("#1DB954")); // Spotify green
+        voiceStatus.setTextColor(Color.parseColor("#1DB954"));
         voiceStatus.setTextSize(12);
         voiceStatus.setPadding(0, 0, 20, 0);
         header.addView(voiceStatus);
@@ -129,11 +128,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         root.addView(header);
 
-        // --- CONTENT CONTAINER (Home / Search / Library) ---
+        // CONTENT CONTAINER
         contentContainer = new FrameLayout(this);
-        LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f);
-        contentContainer.setLayoutParams(contentParams);
+        contentContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.0f));
 
         homeView = buildHomeView();
         searchView = buildSearchView();
@@ -144,7 +142,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         contentContainer.addView(libraryView);
         root.addView(contentContainer);
 
-        // --- STICKY MINI PLAYER ---
+        // STICKY MINI PLAYER
         LinearLayout miniPlayer = new LinearLayout(this);
         miniPlayer.setOrientation(LinearLayout.HORIZONTAL);
         miniPlayer.setGravity(Gravity.CENTER_VERTICAL);
@@ -180,7 +178,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         root.addView(miniPlayer);
 
-        // --- BOTTOM NAVIGATION BAR ---
+        // BOTTOM NAVIGATION
         LinearLayout bottomNav = new LinearLayout(this);
         bottomNav.setOrientation(LinearLayout.HORIZONTAL);
         bottomNav.setBackgroundColor(Color.parseColor("#0A0A0A"));
@@ -223,7 +221,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         scroll.addView(recentRow);
         layout.addView(scroll);
 
-        // Placeholder cards
         addRecentCard("Karan Aujla - Softly");
         addRecentCard("Arijit Singh - Chaleya");
 
@@ -378,102 +375,4 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         btn.setBackground(bg);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.setMargins(12, 0, 0, 0);
-        btn.setLayoutParams(params);
-        btn.setPadding(28, 16, 28, 16);
-        return btn;
-    }
-
-    private ArrayAdapter<String> createDarkAdapter(ArrayList<String> items) {
-        return new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, items) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                TextView tv = v.findViewById(android.R.id.text1);
-                tv.setTextColor(Color.WHITE);
-                tv.setTextSize(14);
-                return v;
-            }
-        };
-    }
-
-    private TextView createNavItem(String label) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setTextSize(12);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setGravity(Gravity.CENTER);
-        tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-        return tv;
-    }
-
-    private void switchTab(int index) {
-        homeView.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
-        searchView.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
-        libraryView.setVisibility(index == 2 ? View.VISIBLE : View.GONE);
-
-        navHome.setTextColor(index == 0 ? Color.parseColor("#1DB954") : Color.parseColor("#888888"));
-        navSearch.setTextColor(index == 1 ? Color.parseColor("#1DB954") : Color.parseColor("#888888"));
-        navLibrary.setTextColor(index == 2 ? Color.parseColor("#1DB954") : Color.parseColor("#888888"));
-    }
-
-    private void performSearchList(String query) {
-        executor.execute(() -> {
-            try {
-                String encoded = URLEncoder.encode(query, "UTF-8");
-                URL url = new URL("https://itunes.apple.com/search?term=" + encoded + "&media=music&entity=song&limit=10");
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) sb.append(line);
-                reader.close();
-
-                JSONArray results = new JSONObject(sb.toString()).getJSONArray("results");
-                ArrayList<String> found = new ArrayList<>();
-                for (int i = 0; i < results.length(); i++) {
-                    JSONObject item = results.getJSONObject(i);
-                    String t = item.optString("trackName", "");
-                    String a = item.optString("artistName", "");
-                    if (!t.isEmpty()) found.add(t + " - " + a);
-                }
-                handler.post(() -> {
-                    searchResults.clear();
-                    searchResults.addAll(found);
-                    searchAdapter.notifyDataSetChanged();
-                });
-            } catch (Exception e) {
-                handler.post(() -> Toast.makeText(this, "Search error", Toast.LENGTH_SHORT).show());
-            }
-        });
-    }
-
-    private void importSpotifyPlaylist(String rawUrl) {
-        voiceStatus.setText("Importing...");
-        executor.execute(() -> {
-            try {
-                Matcher m = Pattern.compile("playlist/([a-zA-Z0-9]+)").matcher(rawUrl);
-                if (!m.find()) return;
-                URL url = new URL("https://open.spotify.com/embed/playlist/" + m.group(1));
-                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("GET");
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-                BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-                StringBuilder html = new StringBuilder();
-                String line;
-                while ((line = reader.readLine()) != null) html.append(line);
-                reader.close();
-
-                ArrayList<String> extracted = new ArrayList<>();
-                Matcher jm = Pattern.compile("<script id=\"__NEXT_DATA__\" type=\"application/json\">(.*?)</script>").matcher(html.toString());
-                if (jm.find()) {
-                    JSONArray trackList = new JSONObject(jm.group(1))
-                            .getJSONObject("props").getJSONObject("pageProps")
-                            .getJSONObject("state").getJSONObject("data")
-                            .getJSONObject("entity").getJSONArray("trackList");
-                    for (int i = 0; i < trackList.length(); i++) {
-                        JSONObject t = trackList.getJSONObject(i);
-                        String title = t.optString("title", "");
-                        String sub = t.optString("subtitle", "");
-                        if (!title.isEmpty()) 
+        
