@@ -382,7 +382,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private ArrayAdapter<String> createDarkAdapter(ArrayList<String> items) {
-        return new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, items) {
+        return new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
